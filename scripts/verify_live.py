@@ -11,6 +11,8 @@ sys.path.insert(0, str(ROOT / "runtime"))
 
 from anda.connectors import Connectors, DeliveryError
 from anda.core import AndaError, Ledger
+from anda.credentials import load_env
+from anda.relay import discord_request_text
 
 
 def equal_id(left, right):
@@ -34,15 +36,19 @@ def verify_discord_request(api, job):
             "Stored Discord request is outside the configured intake channel")
     require(bool(re.fullmatch(r"[0-9]{5,25}", source_id)), "Invalid original Discord message ID")
     message = api.call("discord", "GET", "/channels/" + channel + "/messages/" + source_id)
-    author = message.get("author", {})
-    matches = (
-        message.get("id") == source_id
-        and message.get("channel_id") == channel
-        and author.get("id") in intake["owner_ids"]
-        and not author.get("bot")
-        and not message.get("webhook_id")
-        and message.get("content") == intake["prefix"] + job["request_text"]
-    )
+    require(isinstance(message, dict) and message.get("id") == source_id, "Original Discord message ID did not match")
+    if "relay" in api.config:
+        matches = discord_request_text(message, channel, intake, intake["bot_id"]) == job["request_text"]
+    else:
+        author = message.get("author", {})
+        matches = (
+            isinstance(author, dict)
+            and message.get("channel_id") == channel
+            and author.get("id") in intake["owner_ids"]
+            and not author.get("bot")
+            and not message.get("webhook_id")
+            and message.get("content") == intake["prefix"] + job["request_text"]
+        )
     require(matches, "Original Discord message did not match the accepted ANDA request")
     return source_id
 
@@ -119,6 +125,7 @@ def verify(ledger, project, source, marker):
     require(response["kind"] == "response" and response["project"] == project, "Stored response scope mismatch")
     require(len(response["text"].encode()) <= 800 and response["text"].strip() == marker,
             "Expected the exact synthetic test marker as the short response")
+    load_env(ledger.config)
     api = Connectors(ledger.config)
     original_message = verify_discord_request(api, job) if source == "discord" else None
     receipts = {}

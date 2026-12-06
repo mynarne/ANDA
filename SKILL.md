@@ -35,6 +35,8 @@ Recording and forwarding are separate. Local record transactions create per-dest
 
 Use status and reconcile to inspect unknown outcomes before replay. Retry confirmed transient failures with bounded delays; do not blindly replay a timed-out POST or a paid model call. See [operations](references/operations.md).
 
+For an acceptance test, run the installed package's `scripts/smoke.py` to verify local SQLite and MCP behavior. Use [live acceptance](references/live-acceptance.ko.md) for approved service tests. After a single synthetic Discord request is delivered, `scripts/verify_live.py` reads the original message and both response receipts using the configured intake mode and credential sources. Record a native client pass only when its actual tool call or hook was observed.
+
 ## Boundaries
 
 v0.3 supports local memory, stdio MCP, client config generation including optional SSH stdio, explicit visible-text hooks, scoped Notion/Discord delivery and polling, new-resource provisioning, full snapshots immutable structured memory, generic MCP/events/external-adapter contracts and opt-in Codex/experimental Claude text responses. Built-in Gemini/Grok model execution, Notion DB/views and full OAuth onboarding are not implemented. See [coverage](references/coverage.md) and [native hooks](references/hooks.md).

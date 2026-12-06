@@ -17,3 +17,17 @@ No private test identifiers, original transcripts or credentials are included. T
 ## Reproduce offline
 
 Run `python -B -m unittest discover -s tests -q` and `python -B scripts/check_release.py`.
+
+## macOS installed-package acceptance · 2026-12-05 KST
+
+Tested on macOS 27.2.1 with Python 3.12.14 and Codex CLI 0.174.0. The baseline was `a18be99` from `mynarne/ANDA`. Its 109 tests and local smoke passed before changes. The two new regression tests reproduced errors in plain-text Discord readback and Keychain-backed credential lookup before the fix. All 111 tests passed after the fix.
+
+| Check | Observed result |
+| --- | --- |
+| Manifest and copy install | All 56 manifest hashes passed. The dry run created no target. A separate install into a new path containing spaces passed. |
+| Installed CLI, SQLite and MCP | Installed-package smoke passed, including Markdown export. Two synthetic Korean/emoji hook payloads produced two SQLite events. Replaying the same payload created no duplicate. Payloads from the wrong session or working directory were rejected. |
+| Relay MCP | Independent processes read both events through the change cursor. The other project returned zero events and a write request was rejected. The local outbox and model job queue remained empty. |
+| Receipt verifier regression | Real SQLite and MCP with synthetic HTTP responses. Confirmed prefix and plain-text matching, rejected edited or out-of-scope messages, and checked the environment override and stored credential fallback during GET-only receipt readback. |
+| Codex client configuration | Codex CLI loaded the generated MCP command and argument list via `codex mcp get`. App Server initialization returned `Operation not permitted` in the managed environment, including with separate SQLite and log paths. |
+
+No approved private test destinations or connector credentials were available. Live Notion/Discord readback, a real Keychain credential read, and a native Codex hook turn remain unverified on this host.

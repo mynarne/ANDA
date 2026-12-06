@@ -11,14 +11,16 @@
    ```
 
 2. 테스트 전용 Discord 봇을 비공개 텍스트 채널에 추가하고 **View Channel**, **Send Messages**, **Read Message History**를 부여한다. 사람이 쓴 `!anda` 명령을 읽는 봇에는 Developer Portal에서 **Message Content Intent**를 켠다. 채널을 미리 만들면 봇에 Manage Channels는 필요 없다.
-3. 승인된 비밀 저장소에서 worker 환경의 `ANDA_NOTION_TOKEN`, `ANDA_DISCORD_TOKEN`을 주입한다. 설정 파일에는 환경 변수 이름만 둔다. `destinations.discord`를 활성화하고 테스트 채널 ID를 지정한다. `intake.discord`를 활성화하고 테스트 사용자 ID 하나를 `owner_ids`에 넣는다. `provider.enabled`를 `true`로 변경하고 테스트 호출 상한을 2로 지정한다.
+3. 승인된 자격 증명 저장소에 `ANDA_NOTION_TOKEN`, `ANDA_DISCORD_TOKEN`을 준비한다. 환경 변수로 주입한 값이 우선하며, 값이 없으면 worker와 수신증 검증 스크립트가 설정 마법사가 사용한 macOS 키체인 또는 Windows 자격 증명 관리자에서 읽는다. 설정 파일에는 환경 변수 이름만 둔다. `destinations.discord`를 활성화하고 테스트 채널 ID를 지정한다. `intake.discord`를 활성화하고 테스트 사용자 ID 하나를 `owner_ids`에 넣는다. `provider.enabled`를 `true`로 변경하고 테스트 호출 상한을 2로 지정한다.
 4. `doctor --live`에서 두 목적지에 각각 `read_access_confirmed`를 확인한다. `worker --live`를 한 번 실행해 기존 명령의 기준점을 잡는다. 그 후 테스트 사용자로 Discord의 새 메시지에 다음과 같이 입력한다. Notion 요청함에서 반대 방향도 검사하려면 새 문단을 만들고 다른 마커를 쓴다.
 
    ```text
    !anda Reply with exactly ANDA-LIVE-b93e76f20a41 and nothing else.
    ```
 
-5. `worker --live` 실행 후 두 수신증을 다시 읽어 검증한다. 시험마다 새 마커를 사용한다. 타임아웃 등으로 결과가 불확실하면 status와 해당 목적지의 실제 기록을 점검한 후 재개한다.
+   승인된 릴레이 `all_text` 모드를 시험할 때는 같은 문장을 `!anda ` 없이 게시한다. 접두어를 쓰는 모드에서는 예시 그대로 게시한다.
+
+5. `worker --live` 실행 후 원본 Discord 메시지와 응답의 Notion·Discord 수신증을 다시 읽어 검증한다. 시험마다 새 마커를 사용하고 원본 메시지는 수정하지 않는다. 타임아웃 등으로 결과가 불확실하면 status와 해당 목적지의 실제 기록을 점검한 후 재개한다.
 
    ```sh
    python3 scripts/verify_live.py --home "$ANDA_TEST_STATE" --project anda-live-test \

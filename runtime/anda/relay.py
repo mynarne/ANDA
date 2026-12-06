@@ -215,10 +215,21 @@ def discord_scope(connectors, channel, owners, bot_id):
 
 def discord_message(message, channel, owners, bot_id):
     actor = message.get("author", {})
-    return (message.get("channel_id") == channel and message.get("type") in {0, 19}
+    return (isinstance(actor, dict)
+            and message.get("channel_id") == channel and message.get("type") in {0, 19}
             and not message.get("webhook_id") and not message.get("application_id")
             and not actor.get("bot") and not actor.get("system") and actor.get("id") != bot_id
             and actor.get("id") in owners)
+
+
+def discord_request_text(message, channel, intake, bot_id):
+    text = message.get("content")
+    if not isinstance(text, str) or not discord_message(message, channel, intake["owner_ids"], bot_id):
+        return None
+    prefix = intake["prefix"]
+    if text.startswith(prefix):
+        return text[len(prefix):]
+    return text if intake.get("mode", "prefix") == "all_text" else None
 
 
 def notion_notes(ledger, connectors, spec):

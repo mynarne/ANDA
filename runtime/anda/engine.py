@@ -204,24 +204,20 @@ def pull_discord(ledger, connectors=None):
     messages=list(collected.values())
     count = 0
     for msg in sorted(messages,key=lambda x:int(x["id"])):
-        text = msg.get("content","")
-        actor = msg.get("author",{})
         if relay:
-            from .relay import discord_message, record
+            from .relay import discord_request_text, record
             with ledger.transaction():
                 if int(ledger.cursor(key)) >= int(msg["id"]):
                     continue
-                prefix = spec["prefix"]
-                if discord_message(msg, channel, spec["owner_ids"], bot) and isinstance(text, str):
-                    if text.startswith(prefix):
-                        text = text[len(prefix):]
-                    elif spec.get("mode", "prefix") != "all_text":
-                        text = ""
+                text = discord_request_text(msg, channel, spec, bot)
+                if text is not None:
                     accepted = record(ledger, spec["project"], "discord", channel, msg["id"], text,
                                       "discord.input", job=True, in_transaction=True)
                     count += bool(accepted and not accepted["duplicate"])
                 ledger.set_cursor(key, msg["id"])
             continue
+        text = msg.get("content","")
+        actor = msg.get("author",{})
         if actor.get("id") in spec["owner_ids"] and not actor.get("bot") and not msg.get("webhook_id") and text.startswith(spec["prefix"]):
             ledger.record(spec["project"],"discord",channel,str(msg["id"]),text[len(spec["prefix"]):],
                           kind="request",job=True)

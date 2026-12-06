@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from anda.connectors import Connectors, DeliveryError
 from anda.core import AndaError, Ledger, example_config
 from anda.engine import deliver_one, pull_discord, pull_notion, work_job
 from anda.relay import setup_status
+from scripts.verify_live import verify, verify_discord_request
 
 CHANNEL = "10001"
 BOT = "10002"
@@ -154,6 +156,95 @@ class RelayTests(unittest.TestCase):
             self.assertEqual(pull_discord(self.ledger, self.gateway)["count"], 1)
         self.assertEqual(self.ledger.changes("demo")["events"][0]["text"], "approved text")
         self.assertNotIn("opaque", repr(self.ledger.changes("demo")))
+
+    def test_verify_discord_request_matches_intake_mode_and_original_author(self):
+        connector = Connectors(self.config)
+        intake = self.config["intake"]["discord"]
+        plain = "합성 요청"
+        for index, (mode, content) in enumerate((
+            ("prefix", "!anda " + plain),
+            ("all_text", plain),
+            ("all_text", "!anda " + plain),
+        ), start=1):
+            with self.subTest(mode=mode, content=content):
+                intake["mode"] = mode
+                pull_discord(self.ledger, self.gateway)
+                original = message(index, content)
+                self.gateway.messages.append(original)
+                self.assertEqual(pull_discord(self.ledger, self.gateway)["count"], 1)
+                stored = self.ledger.db.execute(
+                    "SELECT source_id, conversation, text AS request_text FROM events WHERE source_id=?",
+                    (original["id"],),
+                ).fetchone()
+                with patch.object(connector, "call", return_value=original):
+                    self.assertEqual(verify_discord_request(connector, stored), original["id"])
+                for changes in (
+                    {"content": "edited"},
+                    {"author": {"id": "10006"}},
+                    {"channel_id": "10007"},
+                    {"application_id": "10008"},
+                ):
+                    with patch.object(connector, "call", return_value={**original, **changes}):
+                        with self.assertRaises(AndaError):
+                            verify_discord_request(connector, stored)
+
+    def test_verify_live_uses_configured_credentials_and_only_reads_receipts(self):
+        marker = "ANDA-LIVE-" + "1" * 12
+        original = message(1, "!anda Return only " + marker)
+        pull_discord(self.ledger, self.gateway)
+        self.gateway.messages = [original]
+        pull_discord(self.ledger, self.gateway)
+        work_job(self.ledger, lambda *_: marker)
+        path = self.home / "config.json"
+        path.write_text(json.dumps(self.config), encoding="utf-8")
+        path.chmod(0o600)
+        discord_path = "/channels/" + CHANNEL + "/messages"
+        replies = {("discord", discord_path + "/" + original["id"]): original}
+
+        def store_delivery(service, method, path, body=None):
+            if method == "GET":
+                return self.gateway.call(service, method, path)
+            self.assertEqual(method, "POST")
+            if service == "discord":
+                receipt = "30001"
+                replies[service, path + "/" + receipt] = {
+                    **body, "id": receipt, "channel_id": CHANNEL, "author": {"id": BOT},
+                }
+            else:
+                receipt = str(len(replies)).zfill(32)
+                replies[service, "/pages/" + receipt] = {
+                    **body, "id": receipt, "public_url": None, "created_by": {"id": NOTION_BOT},
+                }
+                replies[service, "/blocks/" + receipt + "/children?page_size=100"] = {
+                    "results": body["children"], "has_more": False,
+                }
+            return {"id": receipt}
+
+        connector = Connectors(self.config)
+        with patch.object(connector, "call", side_effect=store_delivery):
+            while deliver_one(self.ledger, connector):
+                pass
+
+        def read_receipt(service, method, path, token, body):
+            self.assertEqual(method, "GET")
+            self.assertIsNone(body)
+            self.assertEqual(token, {"notion": "synthetic-stored", "discord": "synthetic-environment"}[service])
+            if (service, path) in replies:
+                return replies[service, path]
+            return self.gateway.call(service, method, path)
+
+        self.reopen()
+        with patch.dict(os.environ, {"ANDA_DISCORD_TOKEN": "synthetic-environment"}):
+            os.environ.pop("ANDA_NOTION_TOKEN", None)
+            with (
+                patch("anda.credentials.read", return_value="synthetic-stored") as read,
+                patch("anda.connectors.Transport.request", side_effect=read_receipt),
+            ):
+                result = verify(self.ledger, "demo", "discord", marker)
+        read.assert_called_once_with("ANDA_NOTION_TOKEN")
+        self.assertEqual(result["state"], "live_receipts_and_mcp_verified")
+        self.assertEqual(set(result["receipts"]), {"notion", "discord"})
+        self.assertFalse(result["overall_verified"])
 
     def test_notion_revision_only_and_read_only_mcp(self):
         self.gateway.blocks = [block("old")]
